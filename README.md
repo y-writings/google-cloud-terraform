@@ -1,8 +1,9 @@
 # google-cloud-terraform
 
-Google Cloud 用の Terraform ルートです。現時点で管理するリソースはありません。
+Vertex AI の Gemini にプロンプトを送るためのサービスアカウント（SA）と、
+同じプロジェクトの月次予算通知を管理します。SA の鍵は作成しません。
 
-## 静的チェック
+## 認証不要のチェック
 
 Node.js と mise を用意し、設定内容を確認してから実行します。
 
@@ -12,25 +13,50 @@ mise install
 mise run check
 ```
 
-PR とローカルで共通の `scripts/check-terraform.sh` は一時ディレクトリを使って
+PR と共通の `scripts/check-terraform.sh` は一時ディレクトリで
 `terraform init -backend=false -lockfile=readonly` を実行し、fmt、validate、
-TFLint、Trivy で検査します。Google Cloud の認証は不要です。
+合成データによるモックの plan テスト、TFLint、Trivy で検査します。
 ローカルでは共通のリンターも実行します。
 
-## ローカルから GCS を使う場合
+## 初回の準備
 
-事前に用意した専用の GCS バケットに prefix `google-cloud-terraform` で
-state を保存します。バケットのバージョニングを有効にし、アクセスを制限します。
-既存のサービスアカウントには対象バケットでのオブジェクト管理権限と、
-管理対象に必要な最小権限を付与しておきます。利用者にはそのアカウントの
-Service Account Token Creator 権限が必要です。
+1. 対象プロジェクトを請求先アカウントにリンクします。予算の対象はこのプロジェクトだけです。
+2. 専用 GCS バケットを事前に用意し、バージョニングを有効にしてアクセスを制限します。
+   state の prefix は `google-cloud-terraform` です。
+3. 対象で Service Usage API と Cloud Resource Manager API を事前に有効化します。
+   管理用 SA の借用に使うプロジェクトでは IAM Service Account Credentials API も先に有効化します。
+   Terraform は対象の Vertex AI、IAM、IAM Service Account Credentials、
+   Cloud Monitoring、Cloud Billing Budget の各 API を有効化します。
+   有効化済みでも停止せず、別の state と管理が重複しないことを確認します。
+   管理から外しても共有 API は無効化しません。
+4. 既存の管理用 SA に、以下の権限を準備します。
 
-mise を有効化したシェルで、1Password などからバケット名を
-`TF_STATE_BUCKET`、プロジェクト ID を `TF_VAR_project_id`、借用先メールを
-`TF_SERVICE_ACCOUNT` に実行時だけ渡します。個人設定や値はコミットしません。
-サービスアカウント鍵は作成せず、Google Cloud CLI で権限借用する
-[Application Default Credentials (ADC)](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)
-を設定します。ADC はローカルに保存され、他のアプリにも使われます。
+- state バケットでオブジェクトの一覧、読み書き、削除とロック管理
+- 対象プロジェクトでプロジェクト情報の取得、API の有効化と参照、カスタムロールと SA の管理、
+  プロジェクトと推論 SA の IAM ポリシーの取得・更新、Monitoring 通知チャンネルの管理
+- 割り当て先の対象プロジェクトで `serviceusage.services.use`
+  （[予算 API 用の provider 設定](https://registry.terraform.io/providers/hashicorp/google/8.12.0/docs/resources/billing_budget)）
+- 請求先アカウントで予算の作成、取得、更新、削除（`billing.budgets.*`）
+
+管理者本人には管理用 SA 上で Service Account Token Creator を付与します。
+管理用 ADC を推論アプリに渡さないでください。
+
+## ローカルでの plan と apply
+
+mise を有効化した専用シェルで、次の環境変数を実行時だけ渡します。
+例えば 1Password の参照だけをリポジトリ外のファイルに記述し、
+`op run --env-file="${LOCAL_ENV_FILE:?}" -- bash` でシェルを開きます。
+
+- `TF_STATE_BUCKET` は GCS バケット名
+- `TF_SERVICE_ACCOUNT` は管理用 SA のメールアドレス
+- `TF_VAR_project_id` は対象のプロジェクト ID
+- `TF_VAR_inference_principal` は `user:` に続けて借用する個人の Google アカウントのメールアドレスを 1 件
+- `TF_VAR_billing_account_id` はリンク済みの請求先 ID（接頭辞なし、英大文字・数字 6 文字をハイフンで 3 組連結）
+- `TF_VAR_monthly_budget` は請求先通貨の基本単位で指定する正の整数（円なら円、米ドルならドル）
+- `TF_VAR_budget_email` は予算通知を受け取るメールアドレス 1 件
+
+[権限借用による ADC](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)
+はローカルに保存され、他のアプリにも使われます。管理専用の環境で実行します。
 
 ```sh
 gcloud auth application-default login --impersonate-service-account="${TF_SERVICE_ACCOUNT:?}"
@@ -38,12 +64,43 @@ terraform init -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET:?}"
 terraform plan -out=tfplan
 ```
 
-対象のプロジェクト、バケットと差分を確認し、承認した場合だけ次を実行します。
-保存した plan には機密情報が含まれ得るため、共有せず使用後に削除します。
+バケット、プロジェクト、借用者、請求先と差分を確認してから適用します。
+値や個人設定はコミットせず、state、plan、端末の出力にもアクセスを制限します。
 
 ```sh
 terraform apply tfplan
+terraform output -raw inference_service_account
+rm -f tfplan
 ```
+
+## 推論時の権限借用
+
+出力された SA メールを別の利用者環境の `INFERENCE_SA` に渡します。
+指定した本人が Google Cloud CLI にログインし、短期トークンを取得します。
+トークンは表示や記録を避け、対象プロジェクトの Vertex AI リクエストにだけ使います。
+
+```sh
+gcloud auth login
+ACCESS_TOKEN="$(gcloud auth print-access-token --impersonate-service-account="${INFERENCE_SA:?}")"
+```
+
+借用者には推論 SA 上で [`iam.serviceAccounts.getAccessToken`](https://cloud.google.com/iam/docs/create-short-lived-credentials-direct)
+だけを付与します。推論 SA は [Google の権限表](https://docs.cloud.google.com/gemini/platform/models/access-control)
+に従い、対象プロジェクトの `aiplatform.endpoints.predict` だけを受け取ります。
+同じ権限で呼べる他のモデルにも適用されます。別途 quota project を指定する構成は対象外です。
+
+## 予算通知の範囲と限界
+
+[月次予算](https://docs.cloud.google.com/billing/docs/how-to/budgets)は
+プロジェクト ID から取得した番号で絞り、全サービスの当月実績が
+50%、90%、100% に達すると指定の Monitoring メールチャンネルに通知します。
+既定の請求先 IAM 宛ての通知はこの予算では無効です。適用後にチャンネルの
+有効状態と宛先を確認し、確認メールが届いた場合は認証を完了してください。
+迷惑メール設定や配布リストの受信制限も確認します。
+
+通知には遅延があり、集計時点やクレジットの扱いによって最終請求額と差が出ます。
+予算に達しても利用は停止せず、クレジット残高を超えない保証もありません。
+利用額の上限は将来ランナー側で制御します。
 
 ## バージョンと配布物の確認
 
