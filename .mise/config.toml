@@ -7,7 +7,7 @@ tflint = "0.66.0"
 trivy = "0.77.0"
 
 [tasks.check]
-description = "Run Terraform checks and shared linters"
+description = "Check terraform/gemini and modules, then run shared linters"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail

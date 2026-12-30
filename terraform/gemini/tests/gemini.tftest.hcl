@@ -23,21 +23,59 @@ variables {
   inference_principal = "user:caller@example.invalid"
 }
 
-run "inference_and_budget" {
+run "gemini" {
+  command = plan
+
+  assert {
+    condition     = output.inference_service_account == "gemini-inference@mock-project.iam.gserviceaccount.com"
+    error_message = "Expose the inference service account email from the root."
+  }
+}
+
+run "services" {
+  module {
+    source = "../modules/services"
+  }
+
   command = plan
 
   assert {
     condition = (
       length(google_project_service.required) == 5 &&
-      alltrue([for api in google_project_service.required : !api.disable_on_destroy]) &&
+      alltrue([for api in google_project_service.required : !api.disable_on_destroy])
+    )
+    error_message = "Keep shared APIs enabled."
+  }
+}
+
+run "inference" {
+  module {
+    source = "../modules/inference"
+  }
+
+  command = plan
+
+  assert {
+    condition = (
       google_project_iam_member.predict.member == "serviceAccount:${google_service_account.inference.email}" &&
       one(google_project_iam_custom_role.predict.permissions) == "aiplatform.endpoints.predict" &&
       google_service_account_iam_member.caller.service_account_id == google_service_account.inference.name &&
       google_service_account_iam_member.caller.member == var.inference_principal &&
       one(google_project_iam_custom_role.access_token.permissions) == "iam.serviceAccounts.getAccessToken"
     )
-    error_message = "Keep shared APIs enabled and separate project prediction from SA impersonation."
+    error_message = "Separate project prediction from SA impersonation."
   }
+}
+
+run "budget" {
+  module {
+    source = "../modules/budget"
+  }
+  variables {
+    enabled_services = run.services.enabled
+  }
+
+  command = plan
 
   assert {
     condition = (
