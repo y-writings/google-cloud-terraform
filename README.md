@@ -102,6 +102,46 @@ ACCESS_TOKEN="$(gcloud auth print-access-token --impersonate-service-account="${
 予算に達しても利用は停止せず、クレジット残高を超えない保証もありません。
 利用額の上限は将来ランナー側で制御します。
 
+## Vertex AI の支出上限を手動で設定する
+
+[Cloud Billing の支出上限](https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps)
+が発動すると、対象プロジェクトで **Vertex AI 全体の新規利用が停止** します。
+Gemini 以外のモデルや別の利用者にも影響するため、設定前に利用範囲を確認してください。
+
+[REST API](https://docs.cloud.google.com/billing/docs/how-to/budget-api-spend-cap)
+では作成時に `spendCap.inputState` を `CONFIGURED` にできますが、
+Google provider 8.12.0 には対応する設定がありません。
+全サービスの実績を指定先に 50%、90%、100% で通知する Terraform の予算は残します。
+通知専用予算は支出上限付きに変換できません。別の予算をコンソールで作成し、
+手動で管理します。Terraform には import しません。
+
+Google Cloud と直接契約する請求先（first-party）のみが対象で、再販経由は対象外です。
+設定者には通常の予算管理権限に加え、請求先アカウントの
+`billing.budgets.configureSpendCap` または対象プロジェクトの
+`billing.resourcebudgets.configureSpendCap` が必要です。
+
+1. Google Cloud コンソールの **Billing** で対象の請求先を選び、
+   **Budgets & alerts** → **Create new budget** を開きます。
+2. **Spend cap enforcement** を選び、通知専用予算と区別できる名前を付けます。
+3. **Scope** で **Monthly** 固定を確認し、対象プロジェクトを 1 件、
+   サービスは Vertex AI（Gemini Enterprise Agent Platform、
+   `aiplatform.googleapis.com`）だけを選びます。
+4. **Amount** で **Specified amount** を確認し、**Target amount** に
+   希望する月額を入力します。停止までの遅れを見込んで余裕を持たせてください。
+5. **Actions** で請求先管理者とプロジェクト所有者へのメール通知を確認します。
+   閾値は 50%、80%、100% で、宛先も固定です。**Finish** で保存します。
+6. 予算一覧の **Spend cap status** を確認します。**Configured** は設定済みで
+   未発動、**Enforced** は利用停止中、**Lifted** は手動解除済みです。
+
+判定には割引やクレジットを差し引く前の定価ベースの推定総額を使います。
+停止は即時ではなく、超過分も請求されます。処理中のリクエストは完了まで課金され、
+永続的な計算資源やストレージなどの固定費も発生し続けます。
+請求額の厳密な上限やクレジット残高内での利用は保証されません。
+
+翌月初に停止は自動解除され、集計額はゼロ、状態は **Configured** に戻ります。
+発動中は編集・削除の前に解除が必要です。手動で解除すると、
+上限額を引き上げて再設定しない限り、その月は再発動しません。
+
 ## バージョンと配布物の確認
 
 2026-12-30 に [Terraform Releases](https://releases.hashicorp.com/terraform/) と
