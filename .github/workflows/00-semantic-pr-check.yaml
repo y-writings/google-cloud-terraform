@@ -1,0 +1,17 @@
+name: "[00] Semantic PR check"
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - edited
+      - synchronize
+permissions:
+  contents: read
+jobs:
+  semantic-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: y-writings/pr-title-action@a0e3ef247cea6dbbeb96b52ced711e5aede9bbfb
+        with:
+          config-path: .github/pr-title.json
