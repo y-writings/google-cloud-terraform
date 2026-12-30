@@ -29,14 +29,14 @@ PR と共通の `scripts/check-terraform.sh` は一時ディレクトリで
    Cloud Monitoring、Cloud Billing Budget の各 API を有効化します。
    有効化済みでも停止せず、別の state と管理が重複しないことを確認します。
    管理から外しても共有 API は無効化しません。
-4. 既存の管理用 SA とその借用者に、以下の権限を準備します。
+4. 既存の管理用 SA に、以下の権限を準備します。
 
-| 対象             | 管理用 SA に必要な操作                                                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| state バケット   | オブジェクトの一覧、読み書き、削除とロック管理                                                                                                                                 |
-| 対象プロジェクト | プロジェクト情報の取得、API の有効化と参照、カスタムロールと SA の管理、プロジェクトと推論 SA の IAM ポリシーの取得・更新、Monitoring 通知チャンネルの管理                     |
-| API の割り当て先 | 対象プロジェクトで `serviceusage.services.use`（[予算 API 用の provider 設定](https://registry.terraform.io/providers/hashicorp/google/8.12.0/docs/resources/billing_budget)） |
-| 請求先アカウント | 予算の作成、取得、更新、削除（`billing.budgets.*`）                                                                                                                            |
+- state バケットでオブジェクトの一覧、読み書き、削除とロック管理
+- 対象プロジェクトでプロジェクト情報の取得、API の有効化と参照、カスタムロールと SA の管理、
+  プロジェクトと推論 SA の IAM ポリシーの取得・更新、Monitoring 通知チャンネルの管理
+- 割り当て先の対象プロジェクトで `serviceusage.services.use`
+  （[予算 API 用の provider 設定](https://registry.terraform.io/providers/hashicorp/google/8.12.0/docs/resources/billing_budget)）
+- 請求先アカウントで予算の作成、取得、更新、削除（`billing.budgets.*`）
 
 管理者本人には管理用 SA 上で Service Account Token Creator を付与します。
 管理用 ADC を推論アプリに渡さないでください。
@@ -47,15 +47,13 @@ mise を有効化した専用シェルで、次の環境変数を実行時だけ
 例えば 1Password の参照だけをリポジトリ外のファイルに記述し、
 `op run --env-file="${LOCAL_ENV_FILE:?}" -- bash` でシェルを開きます。
 
-| 変数                         | 内容                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| `TF_STATE_BUCKET`            | GCS バケット名                                                                  |
-| `TF_SERVICE_ACCOUNT`         | 管理用 SA のメールアドレス                                                      |
-| `TF_VAR_project_id`          | 対象のプロジェクト ID                                                           |
-| `TF_VAR_inference_principal` | `user:` に続けて借用する個人の Google アカウントのメールアドレスを 1 件         |
-| `TF_VAR_billing_account_id`  | リンク済みの請求先 ID（接頭辞なし、英大文字・数字 6 文字をハイフンで 3 組連結） |
-| `TF_VAR_monthly_budget`      | 請求先通貨の基本単位で指定する正の整数（円なら円、米ドルならドル）              |
-| `TF_VAR_budget_email`        | 予算通知を受け取るメールアドレス 1 件                                           |
+- `TF_STATE_BUCKET` は GCS バケット名
+- `TF_SERVICE_ACCOUNT` は管理用 SA のメールアドレス
+- `TF_VAR_project_id` は対象のプロジェクト ID
+- `TF_VAR_inference_principal` は `user:` に続けて借用する個人の Google アカウントのメールアドレスを 1 件
+- `TF_VAR_billing_account_id` はリンク済みの請求先 ID（接頭辞なし、英大文字・数字 6 文字をハイフンで 3 組連結）
+- `TF_VAR_monthly_budget` は請求先通貨の基本単位で指定する正の整数（円なら円、米ドルならドル）
+- `TF_VAR_budget_email` は予算通知を受け取るメールアドレス 1 件
 
 [権限借用による ADC](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)
 はローカルに保存され、他のアプリにも使われます。管理専用の環境で実行します。
