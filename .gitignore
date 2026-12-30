@@ -2,3 +2,20 @@
 # DO NOT EDIT: this section is managed automatically by driftline.
 .gh
 # end driftline
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.tfplan.*
+tfplan
+tfplan.*
+*.plan
+plan
+plan.*
+*.tfbackend
+backend.hcl
+.mise/config.local.toml

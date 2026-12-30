@@ -1,14 +1,18 @@
 # This TOML file contains project-specific settings.
 # Add project-specific information here.
 
+[tools]
+terraform = "1.17.3"
+tflint = "0.66.0"
+trivy = "0.77.0"
+
 [tasks.check]
-description = "Run repository tests and shared linters"
+description = "Run Terraform checks and shared linters"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-node --test tests/*.test.mjs
-python3 -I -B scripts/test_sync_pilot.py
+scripts/check-terraform.sh
 actionlint .github/workflows/*
 tombi format --check .
 tombi lint --offline .
