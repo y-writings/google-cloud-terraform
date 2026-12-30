@@ -3,9 +3,17 @@
 Vertex AI の Gemini にプロンプトを送るためのサービスアカウント（SA）と、
 同じプロジェクトの月次予算通知を管理します。SA の鍵は作成しません。
 
+## ディレクトリ構成
+
+- `terraform/gemini` が唯一の実行ルートです。GCS バックエンド、Google provider、
+  入力の検証、出力、ロックファイルとモックテストを置きます。
+- `terraform/modules/services` は共有 API を有効化します。
+- `terraform/modules/inference` は推論用 SA と IAM を管理します。
+- `terraform/modules/budget` はプロジェクト番号を取得し、通知先と予算を管理します。
+
 ## 認証不要のチェック
 
-Node.js と mise を用意し、設定内容を確認してから実行します。
+Node.js と mise を用意し、設定内容を確認してからリポジトリ直下で実行します。
 
 ```sh
 mise trust
@@ -13,9 +21,10 @@ mise install
 mise run check
 ```
 
-PR と共通の `scripts/check-terraform.sh` は一時ディレクトリで
+PR と共通の `scripts/check-terraform.sh` は一時的な `TF_DATA_DIR` を使い、
 `terraform init -backend=false -lockfile=readonly` を実行し、fmt、validate、
-合成データによるモックの plan テスト、TFLint、Trivy で検査します。
+合成データによるルートと各モジュールのモック plan テストを実行します。
+TFLint と Trivy も `terraform/` 全体を検査します。
 ローカルでは共通のリンターも実行します。
 
 ## 初回の準備
@@ -56,15 +65,19 @@ mise を有効化した専用シェルで、次の環境変数を実行時だけ
 - `TF_VAR_budget_email` は予算通知を受け取るメールアドレス 1 件
 
 [権限借用による ADC](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)
-はローカルに保存され、他のアプリにも使われます。管理専用の環境で実行します。
+はローカルに保存され、他のアプリにも使われます。普段の ADC を上書きしないように、
+管理専用の OS ユーザーで実行してください。
+次のコマンドはリポジトリ直下から開始します。
 
 ```sh
 gcloud auth application-default login --impersonate-service-account="${TF_SERVICE_ACCOUNT:?}"
+cd terraform/gemini
 terraform init -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET:?}"
 terraform plan -out=tfplan
 ```
 
-バケット、プロジェクト、借用者、請求先と差分を確認してから適用します。
+同じ `terraform/gemini` でバケット、プロジェクト、借用者、請求先と差分を確認し、
+そこで保存した plan を適用します。
 値や個人設定はコミットせず、state、plan、端末の出力にもアクセスを制限します。
 
 ```sh
@@ -167,8 +180,9 @@ CI は [TFLint 0.66.0](https://github.com/terraform-linters/tflint/releases/tag/
 trivy-action、setup-trivy は使いません。
 
 更新時は配布元と署名を再確認し、mise と CI の固定値も更新します。
-次のコマンドで再生成した `.terraform.lock.hcl` の差分をレビューしてコミットします。
+リポジトリ直下で次を実行し、`terraform/gemini/.terraform.lock.hcl` の差分を
+レビューしてコミットします。
 
 ```sh
-terraform providers lock -platform=darwin_arm64 -platform=linux_amd64
+terraform -chdir=terraform/gemini providers lock -platform=darwin_arm64 -platform=linux_amd64
 ```

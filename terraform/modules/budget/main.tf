@@ -9,7 +9,7 @@ resource "google_monitoring_notification_channel" "budget" {
     email_address = var.budget_email
   }
 
-  depends_on = [google_project_service.required]
+  depends_on = [var.enabled_services]
 }
 
 resource "google_billing_budget" "project" {
@@ -40,5 +40,5 @@ resource "google_billing_budget" "project" {
     disable_default_iam_recipients   = true
   }
 
-  depends_on = [google_project_service.required]
+  depends_on = [var.enabled_services]
 }

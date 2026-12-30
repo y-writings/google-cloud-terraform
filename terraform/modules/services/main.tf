@@ -11,3 +11,8 @@ resource "google_project_service" "required" {
   service            = each.key
   disable_on_destroy = false
 }
+
+output "enabled" {
+  description = "Services enabled before dependent resources can be created."
+  value       = keys(google_project_service.required)
+}

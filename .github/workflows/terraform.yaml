@@ -26,5 +26,5 @@ jobs:
           unzip tflint_linux_amd64.zip tflint -d bin
           tar -xzf trivy_0.77.0_Linux-64bit.tar.gz -C bin trivy
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Check Terraform
+      - name: Check Gemini root and Terraform modules
         run: scripts/check-terraform.sh
