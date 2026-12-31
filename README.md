@@ -25,7 +25,10 @@ PR と共通の `scripts/check-terraform.sh` は一時的な `TF_DATA_DIR` を�
 `terraform init -backend=false -lockfile=readonly` を実行し、fmt、validate、
 合成データによるルートと各モジュールのモック plan テストを実行します。
 TFLint と Trivy も `terraform/` 全体を検査します。
-ローカルでは共通のリンターも実行します。
+Terraform の検査だけなら `mise run tfcheck` を使います。
+`mise run check` は共通のリンターと、Terraform をスタブに置き換えた
+タスクの引数・入力チェックのテストも実行します。
+どちらも GCS 用の `tfinit` や ADC の設定は不要です。
 
 ## 初回の準備
 
@@ -52,9 +55,8 @@ TFLint と Trivy も `terraform/` 全体を検査します。
 
 ## ローカルでの plan と apply
 
-mise を有効化した専用シェルで、次の環境変数を実行時だけ渡します。
-例えば 1Password の参照だけをリポジトリ外のファイルに記述し、
-`op run --env-file="${LOCAL_ENV_FILE:?}" -- bash` でシェルを開きます。
+管理専用のシェルでリポジトリ直下から実行します。最初に上記の
+`mise trust` と `mise install` を済ませ、次の環境変数を用意してください。
 
 - `TF_STATE_BUCKET` は GCS バケット名
 - `TF_SERVICE_ACCOUNT` は管理用 SA のメールアドレス
@@ -64,27 +66,56 @@ mise を有効化した専用シェルで、次の環境変数を実行時だけ
 - `TF_VAR_monthly_budget` は請求先通貨の基本単位で指定する正の整数（円なら円、米ドルならドル）
 - `TF_VAR_budget_email` は予算通知を受け取るメールアドレス 1 件
 
+### ローカル設定または 1Password を使う
+
+ローカル設定を使う場合は、次のファイルがまだないときだけ例をコピーし、
+空欄を手元で埋めます。作成したファイルは Git の管理対象外です。
+
+```sh
+cp -n .mise/config.local.toml.example .mise/config.local.toml
+```
+
+1Password CLI を使う場合、リポジトリ外のファイルに上記の変数を
+`変数名=op://<保管庫>/<項目>/<フィールド>` の形式で 1 行ずつ書きます。
+`LOCAL_ENV_FILE` にそのパスを設定し、次のシェル内で以降の手順を実行します。
+同じ変数は空欄も含めて `.mise/config.local.toml` から外してください。
+
+```sh
+op run --env-file="${LOCAL_ENV_FILE:?}" -- bash
+```
+
+### 管理用 ADC と初期化
+
 [権限借用による ADC](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)
 はローカルに保存され、他のアプリにも使われます。普段の ADC を上書きしないように、
-管理専用の OS ユーザーで実行してください。
-次のコマンドはリポジトリ直下から開始します。
+管理専用の OS ユーザーで実行してください。`TF_SERVICE_ACCOUNT` はこのログインで使います。
+管理用 ADC を設定済みならログインは省略できます。
 
 ```sh
-gcloud auth application-default login --impersonate-service-account="${TF_SERVICE_ACCOUNT:?}"
-cd terraform/gemini
-terraform init -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET:?}"
-terraform plan -out=tfplan
+mise exec -- bash -c 'gcloud auth application-default login --impersonate-service-account="${TF_SERVICE_ACCOUNT:?}"'
+mise run tfinit
 ```
 
-同じ `terraform/gemini` でバケット、プロジェクト、借用者、請求先と差分を確認し、
-そこで保存した plan を適用します。
+`tfinit` は `TF_STATE_BUCKET` を使い、`terraform/gemini` を初期化します。
+バケットの変更を求められたら作業を止め、設定を確認してください。
+
+### 差分を確認して適用する
+
+```sh
+mise run gemini:plan
+mise run gemini:apply
+```
+
+両タスクはバケット名と上記の `TF_VAR_*` 5 件が設定されているかを確認し、
+同じバケットで初期化を再実行します。`apply` はその時点の差分を再計算します。
+プロジェクト、借用者、請求先と差分を再確認し、適用する場合だけ `yes` を入力します。
+適用後に表示される `inference_service_account` が推論用 SA のメールアドレスです。
+
+追加引数は `mise run gemini:plan -- -no-color` のように渡します。
+`gemini:apply` は `-no-color`、`-compact-warnings`、`-lock-timeout=...`、
+`-parallelism=...` だけを受け付けます。保存済み plan と自動承認は使えません。
+`TF_CLI_ARGS`、`TF_CLI_ARGS_init`、`TF_CLI_ARGS_apply` は解除してください。
 値や個人設定はコミットせず、state、plan、端末の出力にもアクセスを制限します。
-
-```sh
-terraform apply tfplan
-terraform output -raw inference_service_account
-rm -f tfplan
-```
 
 ## 推論時の権限借用
 
