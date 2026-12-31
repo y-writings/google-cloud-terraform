@@ -1,0 +1,10 @@
+# Copy to .mise/config.local.toml for local use only.
+# Omit keys supplied by the shell or 1Password.
+[env]
+TF_STATE_BUCKET = ""
+TF_SERVICE_ACCOUNT = ""
+TF_VAR_project_id = ""
+TF_VAR_inference_principal = ""
+TF_VAR_billing_account_id = ""
+TF_VAR_monthly_budget = ""
+TF_VAR_budget_email = ""

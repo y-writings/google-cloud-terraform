@@ -6,13 +6,31 @@ terraform = "1.17.3"
 tflint = "0.66.0"
 trivy = "0.77.0"
 
+[tasks.tfinit]
+description = "Initialize the Gemini root with the configured GCS bucket"
+run = "scripts/gemini.sh init"
+
+[tasks.tfcheck]
+description = "Run the credential-free Terraform checks used in CI"
+run = "scripts/check-terraform.sh"
+
+[tasks."gemini:plan"]
+description = "Preview changes to the Gemini root"
+run = "scripts/gemini.sh plan"
+
+[tasks."gemini:apply"]
+raw = true
+description = "Review and interactively apply changes to the Gemini root"
+run = "scripts/gemini.sh apply"
+
 [tasks.check]
+depends = ["tfcheck"]
 description = "Check terraform/gemini and modules, then run shared linters"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-scripts/check-terraform.sh
+scripts/test-gemini.sh
 actionlint .github/workflows/*
 tombi format --check .
 tombi lint --offline .
