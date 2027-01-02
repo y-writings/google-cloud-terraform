@@ -16,7 +16,7 @@ sed -n '/^\[tasks\./,$p' .mise/config.toml > "$tmp/.mise/config.toml"
 sed 's/= ""/= "mock-value"/' .mise/config.local.toml.example > "$tmp/example.toml"
 cd "$tmp"
 tmp=$(pwd -P)
-ln -s "$(command -v python3)" bin/python3
+ln -s "$(command -v python)" bin/python
 cat >bin/terraform <<'STUB'
 #!/usr/bin/env bash
 if [[ ${EXPECT_EXTERNAL:-} ]]; then

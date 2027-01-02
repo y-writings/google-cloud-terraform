@@ -28,3 +28,16 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Check Gemini root and Terraform modules
         run: scripts/check-terraform.sh
+  python-selection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+        with:
+          version: 2026.12.23
+          install_args: python
+          cache: false
+      - name: Check pinned Python with simulated system Python
+        run: bash scripts/test-python-selection.sh
