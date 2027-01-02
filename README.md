@@ -13,7 +13,8 @@ Vertex AI の Gemini にプロンプトを送るためのサービスアカウ�
 
 ## 認証不要のチェック
 
-Node.js、Python 3.11 以上（標準の `tomllib`）と mise を用意し、設定内容を確認してからリポジトリ直下で実行します。
+Node.js と mise を用意し、設定内容を確認してからリポジトリ直下で実行します。
+Python は mise が固定版を導入するため、macOS 標準 Python は使いません。
 
 ```sh
 mise trust
