@@ -56,7 +56,7 @@ Terraform の検査だけなら `mise run tfcheck` を使います。
 ## ローカルでの plan と apply
 
 管理専用のシェルでリポジトリ直下から実行します。最初に上記の
-`mise trust` と `mise install` を済ませ、次の環境変数を用意してください。
+`mise trust` と `mise install` を済ませ、次の設定項目を用意してください。
 
 - `TF_STATE_BUCKET` は GCS バケット名
 - `TF_SERVICE_ACCOUNT` は管理用 SA のメールアドレス
@@ -66,7 +66,36 @@ Terraform の検査だけなら `mise run tfcheck` を使います。
 - `TF_VAR_monthly_budget` は請求先通貨の基本単位で指定する正の整数（円なら円、米ドルならドル）
 - `TF_VAR_budget_email` は予算通知を受け取るメールアドレス 1 件
 
-### ローカル設定または 1Password を使う
+### 設定の自動読み込み
+
+次のファイルがあれば、mise タスクはこのファイルだけから必要な項目を読みます。
+環境変数で設定元を指定する必要はありません。
+
+```text
+$HOME/.config/yororaji/infra-config-private/google-cloud-terraform/config.toml
+```
+
+管理者本人だけが読み書きできる場所に、上記 7 項目を `[env]` テーブルで保存します。
+`TF_VAR_monthly_budget` は引用符なしの正の整数、他は文字列です。
+鍵、トークン、ADC、`op://` 参照やシェル式は入れません。
+ファイルは TOML データとして読み、mise の信頼対象には加えません。
+
+`gemini:adc` は管理用 SA、`tfinit` はバケット、`gemini:plan` と
+`gemini:apply` はバケットと 5 件の `TF_VAR_*` を使います。読み取りに失敗した場合や
+必要な項目の不足・形式エラーがある場合は、旧設定で補わずに処理を止めます。
+`tfcheck` と `check` に利用者の設定は不要です。
+
+移行中は検証が済むまで旧ファイルを残します。戻す場合は上記の `config.toml` だけを
+管理者専用の別の場所へ一時退避します。設定の切り替えだけでは ADC は変わりません。
+実作業では GCS バケット、prefix `google-cloud-terraform`、workspace、
+対象プロジェクト、請求先、管理用 SA、借用者が意図した対象であることを確認してから、
+新たに計算したリソースごとの操作差分を確認します。追加の変数ファイルや CLI 引数で
+対象を上書きせず、不一致なら中止します。state 移行や `-reconfigure` は行わず、
+保存済み plan は再利用しません。
+
+### 移行中の旧設定（上記ファイルがない場合のみ）
+
+従来のシェル環境、ローカル設定、または 1Password を使えます。
 
 ローカル設定を使う場合は、次のファイルがまだないときだけ例をコピーし、
 空欄を手元で埋めます。作成したファイルは Git の管理対象外です。
@@ -83,40 +112,6 @@ cp -n .mise/config.local.toml.example .mise/config.local.toml
 ```sh
 op run --env-file="${LOCAL_ENV_FILE:?}" -- bash
 ```
-
-### 外部設定への切り替え（任意、管理者本人のみ）
-
-`YORORAJI_CONFIG_ROOT` はタスクごとに指定します。未設定なら従来のローカル設定、
-シェル、上記の `op run` をそのまま使えます。空文字や相対パスはエラーです。
-
-1. 管理者だけが読み書きできるリポジトリ外のディレクトリを用意し、
-   `$HOME/.config/yororaji/infra-config-private/google-cloud-terraform/config.toml`
-   を作ります。
-   旧ファイルは検証が済むまで変更せずに残してください。
-2. `.mise/config.local.toml.example` と同じ `[env]` の 7 項目に、既存の非秘密の値だけを
-   手元で転記します。`TF_VAR_monthly_budget` は引用符なしの正の整数、他は文字列です。
-   鍵、トークン、ADC、`op://` 参照やシェル式は入れません。外部ファイルは TOML データ
-   として読み、mise の信頼対象には加えません。
-3. 既存の 7 項目が有効なシェルで次を実行します。比較は値を表示せず、Terraform、
-   gcloud、1Password を呼びません。終了コード 0 は全項目の一致を示します。
-
-```sh
-YORORAJI_CONFIG_ROOT="$HOME/.config/yororaji/infra-config-private" mise run gemini:compare
-```
-
-選択時は必要な項目を外部ファイルだけから取得します。`gemini:adc` は管理用 SA、
-`tfinit` はバケット、`gemini:plan` と `gemini:apply` はバケットと 5 件の
-`TF_VAR_*` を使います。不足や形式エラーは旧設定で補いません。
-`tfcheck` と `check` は利用者の外部設定を必要としません。
-
-比較は既存の ADC や state の検証までは行いません。実作業の前に、旧設定と新設定で
-GCS バケット、prefix `google-cloud-terraform`、workspace、対象プロジェクト、
-請求先、管理用 SA、借用者が同じことを手元で確認してください。追加の変数ファイルや
-CLI 引数で対象を上書きしないでください。一致した場合だけ、以降の各コマンドに同じ
-`YORORAJI_CONFIG_ROOT=...` を付け、新たに計算したリソースごとの操作差分を確認します。
-不一致なら中止し、state 移行や `-reconfigure` は行いません。保存済み plan は再利用せず、
-戻すときは `unset YORORAJI_CONFIG_ROOT` で旧設定に戻し、対象を再確認してください。
-設定の切り替えだけでは ADC は変わりません。
 
 ### 管理用 ADC と初期化
 

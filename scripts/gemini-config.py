@@ -25,17 +25,28 @@ FIELDS = {
     "adc": (ACCOUNT,),
     "plan": TERRAFORM,
     "apply": TERRAFORM,
-    "compare": ALL,
 }
 
 
 def read_config():
-    root = Path(os.environ.pop("YORORAJI_CONFIG_ROOT"))
-    if not root.is_absolute():
+    home = Path(os.environ["HOME"])
+    if not home.is_absolute():
         raise ValueError
-    checkout = Path(__file__).resolve().parents[1]
+
+    # Only an absent entry permits legacy inputs. A dangling link is an error.
+    root = home / ".config/yororaji/infra-config-private"
+    config = root / "google-cloud-terraform/config.toml"
+    path = home.resolve(strict=True)
+    for part in config.relative_to(home).parts:
+        path = path / part
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return None
+        path = path.resolve(strict=True)
+
     root = root.resolve(strict=True)
-    path = (root / "google-cloud-terraform/config.toml").resolve(strict=True)
+    checkout = Path(__file__).resolve().parents[1]
     if (root.is_relative_to(checkout) or path.is_relative_to(checkout)
             or not path.is_relative_to(root) or not path.is_file()):
         raise ValueError
@@ -59,17 +70,13 @@ def validated(key, value):
 action = sys.argv[1]
 try:
     env = read_config()
-    selected = {key: validated(key, env[key]) for key in FIELDS[action]}
-except (OSError, ValueError, KeyError, RecursionError, RuntimeError):
+    if env is not None:
+        selected = {key: validated(key, env[key]) for key in FIELDS[action]}
+        # Keep unused legacy values out of the command environment as well.
+        for key in ALL:
+            os.environ.pop(key, None)
+        os.environ.update(selected)
+except (OSError, ValueError, KeyError, RuntimeError):
     sys.exit("Invalid external Gemini configuration.")
 
-if action == "compare":
-    if len(sys.argv) != 2 or any(os.getenv(k) != v for k, v in selected.items()):
-        sys.exit("Gemini inputs are missing or differ.")
-    sys.exit(0)
-
-# Drop unused legacy inputs too. The child runs the original CLI argument guards.
-for key in ALL:
-    os.environ.pop(key, None)
-os.environ.update(selected)
 os.execv("scripts/gemini.sh", ["scripts/gemini.sh", *sys.argv[1:]])
