@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ ${VISROS_CONFIG_ROOT+x} ]]; then
+  exec python3 -I scripts/gemini-config.py "$@"
+fi
+
 action=$1
 shift
 root=terraform/gemini
@@ -14,6 +18,18 @@ require_env() {
     fi
   done
 }
+
+case "$action" in
+  compare)
+    echo 'Set VISROS_CONFIG_ROOT for comparison.' >&2
+    exit 1
+    ;;
+  adc)
+    (( $# == 0 )) || exit 1
+    require_env TF_SERVICE_ACCOUNT
+    exec gcloud auth application-default login --impersonate-service-account="$TF_SERVICE_ACCOUNT"
+    ;;
+esac
 
 require_env TF_STATE_BUCKET
 case "$action" in

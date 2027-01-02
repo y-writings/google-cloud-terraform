@@ -3,21 +3,47 @@ set -euo pipefail
 
 # Exercise the actual mise tasks without loading tools, local config or credentials.
 mise_bin=$(command -v mise)
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+sandbox=$(mktemp -d)
+tmp=$sandbox/consumer
+trap 'rm -rf "$sandbox"' EXIT
+external=$sandbox/external
+mkdir -p "$external/google-cloud-terraform"
+config=$external/google-cloud-terraform/config.toml
 mkdir -p "$tmp"/{bin,scripts,.mise,terraform/gemini}
-cp scripts/{gemini,check-terraform}.sh "$tmp/scripts/"
+cp scripts/{gemini,check-terraform}.sh scripts/gemini-config.py "$tmp/scripts/"
 sed -n '/^\[tasks\./,$p' .mise/config.toml > "$tmp/.mise/config.toml"
 sed 's/= ""/= "mock-value"/' .mise/config.local.toml.example > "$tmp/example.toml"
 cd "$tmp"
 tmp=$(pwd -P)
+ln -s "$(command -v python3)" bin/python3
 cat >bin/terraform <<'STUB'
 #!/usr/bin/env bash
+if [[ ${EXPECT_EXTERNAL:-} ]]; then
+  set -eu
+  [[ $TF_STATE_BUCKET == external-bucket && ! ${TF_SERVICE_ACCOUNT+x} ]]
+  if [[ $EXPECT_EXTERNAL == init ]]; then
+    [[ ! ${TF_VAR_project_id+x} ]]
+  else
+    [[ $TF_VAR_project_id == mock-project && $TF_VAR_monthly_budget == 42 ]]
+    [[ $TF_VAR_inference_principal == user:caller@example.invalid ]]
+    [[ $TF_VAR_billing_account_id == AAAAAA-BBBBBB-CCCCCC ]]
+    [[ $TF_VAR_budget_email == alerts@example.invalid ]]
+  fi
+fi
 printf '<%s>' "$@" >>calls
 printf '\n' >>calls
 if [[ ${FAIL_INIT:-} && $2 == init ]]; then exit 42; fi
 STUB
-chmod +x bin/terraform
+cat >bin/gcloud <<'STUB'
+#!/usr/bin/env bash
+echo adc >>calls
+set -eu
+[[ $# == 4 && "$*" == "auth application-default login --impersonate-service-account=$EXPECTED_ACCOUNT" ]]
+if [[ ${EXPECT_EXTERNAL:-} ]]; then
+  [[ ! ${TF_STATE_BUCKET+x} && ! ${TF_VAR_project_id+x} ]]
+fi
+STUB
+chmod +x bin/terraform bin/gcloud
 ln -s terraform bin/tflint
 ln -s terraform bin/trivy
 
@@ -62,11 +88,82 @@ if run "${vars[@]}" TF_CLI_ARGS_apply=-auto-approve "$mise_bin" run gemini:apply
 if run "${vars[@]}" FAIL_INIT=1 "$mise_bin" run gemini:apply >log 2>&1; then exit 1; fi
 [[ $(cat calls) == "$init" ]]
 : >calls
-run "$mise_bin" run tfcheck
+run VISROS_CONFIG_ROOT="" "$mise_bin" run tfcheck
 grep -q '<init><-backend=false>' calls
 if grep -q 'backend-config' calls; then exit 1; fi
+
+cat >"$config" <<'TOML'
+[env]
+TF_STATE_BUCKET = "external-bucket"
+TF_SERVICE_ACCOUNT = "admin@mock-project.iam.gserviceaccount.com"
+TF_VAR_project_id = "mock-project"
+TF_VAR_inference_principal = "user:caller@example.invalid"
+TF_VAR_billing_account_id = "AAAAAA-BBBBBB-CCCCCC"
+TF_VAR_monthly_budget = 42
+TF_VAR_budget_email = "alerts@example.invalid"
+TOML
+cp "$config" valid.toml
+
+selected() {
+  : >calls
+  run VISROS_CONFIG_ROOT="$external" EXPECT_EXTERNAL="$1" \
+    EXPECTED_ACCOUNT=admin@mock-project.iam.gserviceaccount.com "$mise_bin" run "$2" "${@:3}"
+}
+reject() {
+  : >calls
+  if run VISROS_CONFIG_ROOT="$1" "$mise_bin" run "$2" "${@:3}" >log 2>&1; then exit 1; fi
+  [[ ! -s calls ]]
+  if grep -Eq 'mock-value|external-bucket|example.invalid|mock-project' log; then exit 1; fi
+}
+
+# Start clean, then keep the conflicting legacy file in place until rollback.
+selected plan gemini:plan
 mv example.toml .mise/config.local.toml
+run EXPECTED_ACCOUNT=mock-value "$mise_bin" run gemini:adc
+selected adc gemini:adc
+[[ $(cat calls) == adc ]]
+selected plan gemini:plan -- -no-color
+external_init=${init/mock-value/external-bucket}
+[[ $(cat calls) == "$external_init"$'\n''<-chdir=terraform/gemini><plan><-no-color>' ]]
+selected apply gemini:apply -- -parallelism=2
+[[ $(cat calls) == "$external_init"$'\n''<-chdir=terraform/gemini><apply><-parallelism=2>' ]]
+reject "$external" gemini:apply -- -auto-approve
+reject "$external" gemini:apply -- tfplan
+reject "$external" gemini:compare
+reject "" tfinit
+reject relative gemini:plan
+reject "$sandbox" gemini:adc
+mv "$config" "$config.saved"
+reject "$external" gemini:apply
+mv "$config.saved" "$config"
+mkdir -p google-cloud-terraform
+cp valid.toml google-cloud-terraform/config.toml
+reject "$tmp" tfinit
+ln -s "$tmp" "$sandbox/alias"
+reject "$sandbox/alias" tfinit
+
+head -2 valid.toml >"$config"
+selected init tfinit
+[[ $(cat calls) == "$external_init" ]]
+reject "$external" gemini:plan
+reject "$external" gemini:adc
+sed -n '1p;3p' valid.toml >"$config"
+selected adc gemini:adc
+reject "$external" tfinit
+for bad in true 0 1.5 '"42"'; do
+  sed "s/= 42/= $bad/" valid.toml >"$config"
+  reject "$external" gemini:apply
+done
+for extra in 'TF_STATE_BUCKET = "other"' 'TF_CLI_ARGS_apply = "-auto-approve"' '[bad'; do
+  { cat valid.toml; echo "$extra"; } >"$config"
+  reject "$external" gemini:plan
+done
 : >calls
 run "$mise_bin" run gemini:plan
 [[ $(cat calls) == "$init"$'\n''<-chdir=terraform/gemini><plan>' ]]
+cp valid.toml "$config"
+sed 's/= 42/= "42"/' valid.toml >.mise/config.local.toml
+selected compare gemini:compare >log 2>&1
+[[ ! -s calls ]]
+if grep -Eq 'external-bucket|example.invalid|mock-project' log; then exit 1; fi
 echo 'Gemini mise task stub tests passed.'
