@@ -32,26 +32,48 @@ Terraform の検査だけなら `mise run tfcheck` を使います。
 
 ## 初回の準備
 
-1. 対象プロジェクトを請求先アカウントにリンクします。予算の対象はこのプロジェクトだけです。
-2. 専用 GCS バケットを事前に用意し、バージョニングを有効にしてアクセスを制限します。
-   state の prefix は `google-cloud-terraform` です。
-3. 対象で Service Usage API と Cloud Resource Manager API を事前に有効化します。
-   管理用 SA の借用に使うプロジェクトでは IAM Service Account Credentials API も先に有効化します。
-   Terraform は対象の Vertex AI、IAM、IAM Service Account Credentials、
-   Cloud Monitoring、Cloud Billing Budget の各 API を有効化します。
-   有効化済みでも停止せず、別の state と管理が重複しないことを確認します。
-   管理から外しても共有 API は無効化しません。
-4. 既存の管理用 SA に、以下の権限を準備します。
+対象プロジェクトを設定済みの請求先にリンクし、管理権限のある本人の Google アカウントで
+Google Cloud CLI にログインします。プロジェクトや請求先の作成・切り替えはこのリポジトリでは行いません。
+次の自動読み込み用の設定を用意した上で、管理専用の OS ユーザーから実行します。
 
-- state バケットでオブジェクトの一覧、読み書き、削除とロック管理
-- 対象プロジェクトでプロジェクト情報の取得、API の有効化と参照、カスタムロールと SA の管理、
-  プロジェクトと推論 SA の IAM ポリシーの取得・更新、Monitoring 通知チャンネルの管理
-- 割り当て先の対象プロジェクトで `serviceusage.services.use`
-  （[予算 API 用の provider 設定](https://registry.terraform.io/providers/hashicorp/google/8.12.0/docs/resources/billing_budget)）
-- 請求先アカウントで予算の作成、取得、更新、削除（`billing.budgets.*`）
+```sh
+mise trust
+mise install
+gcloud auth login
+mise run gemini:bootstrap
+```
 
-管理者本人には管理用 SA 上で Service Account Token Creator を付与します。
-管理用 ADC を推論アプリに渡さないでください。
+`gemini:bootstrap` は新しい標準設定だけを使い、対象・管理者・付与範囲を一度表示します。
+承認後に、次の初期リソースを準備します。Terraform の state や ADC 自体は変更しません。
+
+- 対象の請求先リンクを確認し、不一致や未リンクなら停止します。
+- Service Usage、Cloud Resource Manager、Cloud Storage、IAM、IAM Service Account Credentials の
+  各 API を有効化します。Terraform は既存の管理対象 API を引き続き管理します。
+- GCS バケットが無ければ東京リージョン（`asia-northeast1`）にアクセス制限付きで作成します。
+  既存バケットは場所を変えず、uniform bucket-level access と public access prevention が
+  設定済みでなければ停止します。Object Versioning が無ければ有効化し、再確認します。
+  state の prefix は `google-cloud-terraform` です。既存の IAM やオブジェクトは削除しません。
+  専用バケットを選び、他の利用者のアクセスが不要なら管理者が別途解消してください。
+- 同一プロジェクトの管理用 SA が無ければ作成します。推論用 SA と兼用しません。
+  SA 上で現在の管理者本人に Token Creator を付与し、鍵は作りません。
+
+権限は API・IAM・予算の現在の Terraform リソースに必要な既定ロールを使用します。
+Owner や Editor、プロジェクト全体の Storage Admin は管理用 SA に付与しません。
+
+| 付与先 | 管理用 SA の権限 |
+| --- | --- |
+| state バケット | Storage Object Admin（state、履歴、lock） |
+| 対象プロジェクト | Service Usage Admin、Project IAM Admin、Role Admin、Service Account Admin、Monitoring NotificationChannel Editor |
+| 請求先アカウント | Billing Account Costs Manager |
+
+Project IAM Admin は対象プロジェクトの権限を更新でき、Billing Account Costs Manager は
+請求先全体の予算と費用情報にアクセスできます。この範囲を確認して実行してください。
+[Terraform GCS backend](https://developer.hashicorp.com/terraform/language/backend/gcs) と
+[予算 API の権限](https://docs.cloud.google.com/billing/docs/how-to/budget-api-access-control) を参照してください。
+
+初期化が途中で止まった場合は原因を解消して同じコマンドを再実行します。
+作成済みリソースを再作成せず、既存の権限を取り消す操作も行いません。
+IAM の変更が反映されるまで時間がかかる場合があります。
 
 ## ローカルでの plan と apply
 
@@ -118,7 +140,8 @@ op run --env-file="${LOCAL_ENV_FILE:?}" -- bash
 [権限借用による ADC](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment)
 はローカルに保存され、他のアプリにも使われます。普段の ADC を上書きしないように、
 管理専用の OS ユーザーで実行してください。`TF_SERVICE_ACCOUNT` はこのログインで使います。
-管理用 ADC を設定済みならログインは省略できます。
+管理用 ADC を設定済みならログインは省略できます。初回は `gemini:bootstrap` が
+完了した後、同じ管理用 Google アカウントをログイン画面で選んでください。
 
 ```sh
 mise run gemini:adc
@@ -139,6 +162,8 @@ mise run gemini:apply
 同じバケットで初期化を再実行します。`apply` はその時点の差分を再計算します。
 プロジェクト、借用者、請求先と差分を再確認し、適用する場合だけ `yes` を入力します。
 適用後に表示される `inference_service_account` が推論用 SA のメールアドレスです。
+続けて `mise run gemini:plan` を実行し、変更がないことを確認します。
+Vertex AI の支出上限は [下記のコンソール手順](#vertex-ai-の支出上限を手動で設定する) で別に作成します。
 
 追加引数は `mise run gemini:plan -- -no-color` のように渡します。
 `gemini:apply` は `-no-color`、`-compact-warnings`、`-lock-timeout=...`、

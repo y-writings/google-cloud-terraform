@@ -21,6 +21,7 @@ PATTERNS = {
 ALL = (*PATTERNS, BUDGET)
 TERRAFORM = tuple(key for key in ALL if key != ACCOUNT)
 FIELDS = {
+    "bootstrap": (BUCKET, ACCOUNT, "TF_VAR_project_id", "TF_VAR_billing_account_id"),
     "init": (BUCKET,),
     "adc": (ACCOUNT,),
     "plan": TERRAFORM,
@@ -70,6 +71,8 @@ def validated(key, value):
 action = sys.argv[1]
 try:
     env = read_config()
+    if action == "bootstrap" and (env is None or len(sys.argv) != 2):
+        raise ValueError
     if env is not None:
         selected = {key: validated(key, env[key]) for key in FIELDS[action]}
         # Keep unused legacy values out of the command environment as well.
@@ -79,4 +82,6 @@ try:
 except (OSError, ValueError, KeyError, RuntimeError):
     sys.exit("Invalid external Gemini configuration.")
 
+if action == "bootstrap":
+    os.execv(sys.executable, [sys.executable, "-I", "scripts/gemini-bootstrap.py"])
 os.execv("scripts/gemini.sh", ["scripts/gemini.sh", *sys.argv[1:]])
