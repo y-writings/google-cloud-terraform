@@ -88,7 +88,7 @@ if run "${vars[@]}" TF_CLI_ARGS_apply=-auto-approve "$mise_bin" run gemini:apply
 if run "${vars[@]}" FAIL_INIT=1 "$mise_bin" run gemini:apply >log 2>&1; then exit 1; fi
 [[ $(cat calls) == "$init" ]]
 : >calls
-run VISROS_CONFIG_ROOT="" "$mise_bin" run tfcheck
+run YORORAJI_CONFIG_ROOT="" "$mise_bin" run tfcheck
 grep -q '<init><-backend=false>' calls
 if grep -q 'backend-config' calls; then exit 1; fi
 
@@ -106,12 +106,12 @@ cp "$config" valid.toml
 
 selected() {
   : >calls
-  run VISROS_CONFIG_ROOT="$external" EXPECT_EXTERNAL="$1" \
+  run YORORAJI_CONFIG_ROOT="$external" EXPECT_EXTERNAL="$1" \
     EXPECTED_ACCOUNT=admin@mock-project.iam.gserviceaccount.com "$mise_bin" run "$2" "${@:3}"
 }
 reject() {
   : >calls
-  if run VISROS_CONFIG_ROOT="$1" "$mise_bin" run "$2" "${@:3}" >log 2>&1; then exit 1; fi
+  if run YORORAJI_CONFIG_ROOT="$1" "$mise_bin" run "$2" "${@:3}" >log 2>&1; then exit 1; fi
   [[ ! -s calls ]]
   if grep -Eq 'mock-value|external-bucket|example.invalid|mock-project' log; then exit 1; fi
 }

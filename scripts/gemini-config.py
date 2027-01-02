@@ -30,7 +30,7 @@ FIELDS = {
 
 
 def read_config():
-    root = Path(os.environ.pop("VISROS_CONFIG_ROOT"))
+    root = Path(os.environ.pop("YORORAJI_CONFIG_ROOT"))
     if not root.is_absolute():
         raise ValueError
     checkout = Path(__file__).resolve().parents[1]

@@ -86,11 +86,12 @@ op run --env-file="${LOCAL_ENV_FILE:?}" -- bash
 
 ### 外部設定への切り替え（任意、管理者本人のみ）
 
-`VISROS_CONFIG_ROOT` はタスクごとに指定します。未設定なら従来のローカル設定、
+`YORORAJI_CONFIG_ROOT` はタスクごとに指定します。未設定なら従来のローカル設定、
 シェル、上記の `op run` をそのまま使えます。空文字や相対パスはエラーです。
 
 1. 管理者だけが読み書きできるリポジトリ外のディレクトリを用意し、
-   `$HOME/.config/visros/infra-config/google-cloud-terraform/config.toml` を作ります。
+   `$HOME/.config/yororaji/infra-config-private/google-cloud-terraform/config.toml`
+   を作ります。
    旧ファイルは検証が済むまで変更せずに残してください。
 2. `.mise/config.local.toml.example` と同じ `[env]` の 7 項目に、既存の非秘密の値だけを
    手元で転記します。`TF_VAR_monthly_budget` は引用符なしの正の整数、他は文字列です。
@@ -100,7 +101,7 @@ op run --env-file="${LOCAL_ENV_FILE:?}" -- bash
    gcloud、1Password を呼びません。終了コード 0 は全項目の一致を示します。
 
 ```sh
-VISROS_CONFIG_ROOT="$HOME/.config/visros/infra-config" mise run gemini:compare
+YORORAJI_CONFIG_ROOT="$HOME/.config/yororaji/infra-config-private" mise run gemini:compare
 ```
 
 選択時は必要な項目を外部ファイルだけから取得します。`gemini:adc` は管理用 SA、
@@ -112,9 +113,9 @@ VISROS_CONFIG_ROOT="$HOME/.config/visros/infra-config" mise run gemini:compare
 GCS バケット、prefix `google-cloud-terraform`、workspace、対象プロジェクト、
 請求先、管理用 SA、借用者が同じことを手元で確認してください。追加の変数ファイルや
 CLI 引数で対象を上書きしないでください。一致した場合だけ、以降の各コマンドに同じ
-`VISROS_CONFIG_ROOT=...` を付け、新たに計算したリソースごとの操作差分を確認します。
+`YORORAJI_CONFIG_ROOT=...` を付け、新たに計算したリソースごとの操作差分を確認します。
 不一致なら中止し、state 移行や `-reconfigure` は行いません。保存済み plan は再利用せず、
-戻すときは `unset VISROS_CONFIG_ROOT` で旧設定に戻し、対象を再確認してください。
+戻すときは `unset YORORAJI_CONFIG_ROOT` で旧設定に戻し、対象を再確認してください。
 設定の切り替えだけでは ADC は変わりません。
 
 ### 管理用 ADC と初期化

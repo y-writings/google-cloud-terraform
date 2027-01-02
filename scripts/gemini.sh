@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ ${VISROS_CONFIG_ROOT+x} ]]; then
+if [[ ${YORORAJI_CONFIG_ROOT+x} ]]; then
   exec python3 -I scripts/gemini-config.py "$@"
 fi
 
@@ -21,7 +21,7 @@ require_env() {
 
 case "$action" in
   compare)
-    echo 'Set VISROS_CONFIG_ROOT for comparison.' >&2
+    echo 'Set YORORAJI_CONFIG_ROOT for comparison.' >&2
     exit 1
     ;;
   adc)
