@@ -96,6 +96,8 @@ def case(scenario, config=CONFIG, answer="yes", extra=()):
                "TF_SERVICE_ACCOUNT": "stale@other-project.iam.gserviceaccount.com",
                "TF_VAR_project_id": "stale-project",
                "TF_VAR_billing_account_id": "ZZZZZZ-ZZZZZZ-ZZZZZZ"}
+        if scenario == "access-token":
+            env["CLOUDSDK_AUTH_ACCESS_TOKEN"] = "synthetic-override"
         result = subprocess.run(
             [sys.executable, "-I", "scripts/gemini-config.py", "bootstrap", *extra],
             cwd=project, env=env, input=answer + "\n", text=True, capture_output=True,
@@ -138,9 +140,11 @@ assert not any("roles/owner" in arg or "roles/editor" in arg or "roles/storage.a
 result, calls = case("reuse")
 assert result.returncode == 0, result.stderr
 assert not any("create" in x or "update" in x for x in writes(calls))
-for scenario in ("billing", "override"):
+for scenario in ("billing", "override", "access-token"):
     result, calls = case(scenario)
     assert result.returncode != 0 and not writes(calls)
+    if scenario == "access-token":
+        assert not calls and "synthetic-override" not in result.stderr
 for scenario in ("list-fails", "insecure", "versioning-fails"):
     result, calls = case(scenario)
     assert result.returncode != 0 and not any("add-iam-policy-binding" in x for x in writes(calls))

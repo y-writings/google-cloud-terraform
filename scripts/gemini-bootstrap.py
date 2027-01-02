@@ -40,6 +40,8 @@ def prepare():
             or name == "gemini-inference"):
         sys.exit("Use a separate management service account in the configured project.")
 
+    if os.environ.get("CLOUDSDK_AUTH_ACCESS_TOKEN"):
+        sys.exit("Remove gcloud authentication overrides for the bootstrap session.")
     operator = read("auth", "list", "--filter=status:ACTIVE", "--format=value(account)")
     if not re.fullmatch(r"[^\s@]+@[^\s@]+", operator) or operator.endswith(".gserviceaccount.com"):
         sys.exit("Run gcloud auth login as the human administrator first.")
